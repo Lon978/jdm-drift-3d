@@ -106,17 +106,13 @@ func _build_hud() -> void:
 	var btn_hb := HBoxContainer.new()
 	btn_hb.anchor_left = 1.0
 	btn_hb.anchor_right = 1.0
-	btn_hb.offset_left = -440
+	btn_hb.offset_left = -356
 	btn_hb.offset_right = -18
 	btn_hb.offset_top = 16
 	btn_hb.offset_bottom = 66
 	btn_hb.add_theme_constant_override("separation", 8)
 	btn_hb.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(btn_hb)
-
-	_add_action_btn(btn_hb, "2D", Color(1.0, 0.72, 0.85), func():
-		get_tree().change_scene_to_file("res://scenes/main_2d.tscn")
-	)
 
 	_add_action_btn(btn_hb, "CAM", Color(0.0, 0.85, 1.0), func():
 		if drift_cam:

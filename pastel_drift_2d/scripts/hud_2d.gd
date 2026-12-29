@@ -105,11 +105,11 @@ func _build_ui() -> void:
 	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center_vb.add_child(_lbl_toast)
 
-	# TOP-RIGHT: Pastel Pill Action Buttons (COR, SOM, RESET, 3D)
+	# TOP-RIGHT: Pastel Pill Action Buttons (COR, SOM, RESET)
 	var btn_hb := HBoxContainer.new()
 	btn_hb.anchor_left = 1.0
 	btn_hb.anchor_right = 1.0
-	btn_hb.offset_left = -356
+	btn_hb.offset_left = -274
 	btn_hb.offset_right = -18
 	btn_hb.offset_top = 16
 	btn_hb.offset_bottom = 66
@@ -130,9 +130,6 @@ func _build_ui() -> void:
 		if car:
 			car.reset_to_start()
 			_show_toast("PISTA REINICIADA!", Color("#FF7B89"))
-	)
-	_add_pill_btn(btn_hb, "3D", Color("#C9E9FF"), func():
-		get_tree().change_scene_to_file("res://scenes/main.tscn")
 	)
 
 	# BOTTOM-CENTER: Soft Cream Speedometer Card

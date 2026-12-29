@@ -1,4 +1,4 @@
-name: Build Android APK (Godot 4)
+name: Build Android APKs (2D Pastel + 3D)
 
 on:
   push:
@@ -11,7 +11,8 @@ permissions:
 env:
   GODOT_VERSION: 4.8-stable
   GODOT_TEMPLATES_DIR: 4.8.stable
-  APK_NAME: JDM-Drift-3D.apk
+  APK_3D: JDM-Drift-3D.apk
+  APK_2D: JDM-Drift-Pastel-2D.apk
 
 jobs:
   build-android:
@@ -77,31 +78,53 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Import Godot project resources
+      - name: Export JDM Drift 3D APK
         run: |
-          ~/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import --quit
+          GODOT="$HOME/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64"
+          "$GODOT" --headless --path . --import --quit
+          "$GODOT" --headless --verbose --path . --export-debug "Android" "build/${APK_3D}"
 
-      - name: Export signed Android APK
+      - name: Export JDM Drift Pastel 2D APK
         run: |
-          ~/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --verbose --path . --export-debug "Android" "build/${APK_NAME}"
-          ls -lh "build/${APK_NAME}"
+          GODOT="$HOME/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64"
+          "$GODOT" --headless --path pastel_drift_2d --import --quit
+          "$GODOT" --headless --verbose --path pastel_drift_2d --export-debug "Android" "../build/${APK_2D}"
+          ls -lh build/
 
-      - name: Upload APK Artifact
+      - name: Upload JDM Drift Pastel 2D Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JDM-Drift-Pastel-2D-APK
+          path: build/${{ env.APK_2D }}
+          if-no-files-found: error
+
+      - name: Upload JDM Drift 3D Artifact
         uses: actions/upload-artifact@v4
         with:
           name: JDM-Drift-3D-APK
-          path: build/${{ env.APK_NAME }}
+          path: build/${{ env.APK_3D }}
           if-no-files-found: error
 
-      - name: Publish 1-Tap Direct APK to GitHub Releases
+      - name: Publish Both Separate APKs to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="latest-apk"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$TAG"
+          git push -f origin "$TAG"
+
+          NOTES="Dois APKs independentes compilados automaticamente na nuvem com Godot ${GODOT_VERSION} (podem ser instalados juntos no celular):
+
+          - **\`${APK_2D}\`** — Novo jogo 2D visão de cima com visual cartoon e paleta pastel suave clara (cerejeiras sakura, lago de carpas, portal Torii, minimapa e controles multitouch).
+          - **\`${APK_3D}\`** — Jogo 3D noturno estilo Tóquio com instanciamento, PBR, reflexo planar, brilho emissivo, luz volumétrica e correção de cor cinematográfica."
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "build/${APK_NAME}" --clobber
+            gh release edit "$TAG" --title "JDM Drift — 2 APKs (Pastel 2D + Tokyo 3D)" --notes "$NOTES"
+            gh release upload "$TAG" "build/${APK_2D}" "build/${APK_3D}" --clobber
           else
-            gh release create "$TAG" "build/${APK_NAME}" \
-              --title "JDM Drift 3D — Latest Android APK" \
-              --notes "APK compilado automaticamente na nuvem com Godot ${GODOT_VERSION}. Toque no arquivo ${APK_NAME} abaixo para baixar e instalar direto no Android."
+            gh release create "$TAG" "build/${APK_2D}" "build/${APK_3D}" \
+              --title "JDM Drift — 2 APKs (Pastel 2D + Tokyo 3D)" \
+              --notes "$NOTES"
           fi
