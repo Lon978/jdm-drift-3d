@@ -78,17 +78,43 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Export JDM Drift 3D APK
+      - name: Export, Patch Manifest & Sign Both Android APKs
         run: |
           GODOT="$HOME/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64"
+          SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BUILD_TOOLS="$(ls -d "${SDK_PATH}"/build-tools/* | sort -V | tail -n 1)"
+          KEYSTORE="$HOME/.local/share/godot/keystores/debug.keystore"
+          echo "Using build-tools: ${BUILD_TOOLS}"
+
+          patch_and_sign() {
+            local IN_APK="$1"
+            local TMP_UNSIGNED="${IN_APK}.unsigned.apk"
+            local TMP_ALIGNED="${IN_APK}.aligned.apk"
+            python3 tools/fix_apk_manifest.py "${IN_APK}" "${TMP_UNSIGNED}"
+            "${BUILD_TOOLS}/zipalign" -f -p 4 "${TMP_UNSIGNED}" "${TMP_ALIGNED}"
+            "${BUILD_TOOLS}/apksigner" sign \
+              --ks "${KEYSTORE}" \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "${IN_APK}" \
+              "${TMP_ALIGNED}"
+            rm -f "${TMP_UNSIGNED}" "${TMP_ALIGNED}" "${IN_APK}.idsig"
+            "${BUILD_TOOLS}/apksigner" verify --verbose "${IN_APK}"
+            "${BUILD_TOOLS}/aapt2" dump xmltree "${IN_APK}" --file AndroidManifest.xml | grep -E "authorities|package="
+          }
+
           "$GODOT" --headless --path . --import --quit
           "$GODOT" --headless --verbose --path . --export-debug "Android" "build/${APK_3D}"
+          patch_and_sign "build/${APK_3D}"
 
-      - name: Export JDM Drift Pastel 2D APK
-        run: |
-          GODOT="$HOME/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64"
           "$GODOT" --headless --path pastel_drift_2d --import --quit
           "$GODOT" --headless --verbose --path pastel_drift_2d --export-debug "Android" "../build/${APK_2D}"
+          patch_and_sign "build/${APK_2D}"
+
           ls -lh build/
 
       - name: Upload JDM Drift Pastel 2D Artifact
