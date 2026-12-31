@@ -1,18 +1,13 @@
 ; Engine configuration file.
-; It's best edited using the editor UI and not directly,
-; since the parameters that go here are not all obvious.
-;
-; Format:
-;   [section] ; section goes between []
-;   param=value ; assign values to parameters
+; Generated for JDM Drift Pastel 2D (Standalone Godot 4.8 Android project)
 
 config_version=5
 
 [application]
 
-config/name="JDM Drift 3D"
-config/description="3D Japanese JDM Street Drift game with instancing, PBR textures, planar reflections, emissive neon, volumetric light beams, and cinematic color grading."
-run/main_scene="res://scenes/main.tscn"
+config/name="JDM Drift Pastel 2D"
+config/description="2D Top-Down Soft Light Pastel Cartoon JDM Drift game for Android."
+run/main_scene="res://scenes/main_2d.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"
 
@@ -65,6 +60,5 @@ pointing/emulate_touch_from_mouse=true
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
-anti_aliasing/quality/msaa_3d=1
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
-environment/defaults/default_clear_color=Color(0.015, 0.02, 0.045, 1)
+anti_aliasing/quality/msaa_2d=2
+environment/defaults/default_clear_color=Color(0.831, 0.933, 0.859, 1)

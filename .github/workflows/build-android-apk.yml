@@ -1,4 +1,4 @@
-name: Build Android APKs (2D Pastel + 3D)
+name: Build Android APK (JDM Drift Pastel 2D)
 
 on:
   push:
@@ -11,8 +11,7 @@ permissions:
 env:
   GODOT_VERSION: 4.8-stable
   GODOT_TEMPLATES_DIR: 4.8.stable
-  APK_3D: JDM-Drift-3D.apk
-  APK_2D: JDM-Drift-Pastel-2D.apk
+  APK_NAME: JDM-Drift-Pastel-2D.apk
 
 jobs:
   build-android:
@@ -69,60 +68,42 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Export, Patch Manifest & Sign Both Android APKs
+      - name: Export, Patch Manifest & Sign JDM Drift Pastel 2D APK
         run: |
           GODOT="$HOME/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64"
           SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           BUILD_TOOLS="$(ls -d "${SDK_PATH}"/build-tools/* | sort -V | tail -n 1)"
           KEYSTORE="${GITHUB_WORKSPACE}/tools/dev_debug.keystore"
-          echo "Using build-tools: ${BUILD_TOOLS}"
-
-          patch_and_sign() {
-            local IN_APK="$1"
-            local TMP_UNSIGNED="${IN_APK}.unsigned.apk"
-            local TMP_ALIGNED="${IN_APK}.aligned.apk"
-            python3 tools/fix_apk_manifest.py "${IN_APK}" "${TMP_UNSIGNED}"
-            "${BUILD_TOOLS}/zipalign" -f -p 4 "${TMP_UNSIGNED}" "${TMP_ALIGNED}"
-            "${BUILD_TOOLS}/apksigner" sign \
-              --ks "${KEYSTORE}" \
-              --ks-key-alias androiddebugkey \
-              --ks-pass pass:android \
-              --key-pass pass:android \
-              --v1-signing-enabled true \
-              --v2-signing-enabled true \
-              --v3-signing-enabled true \
-              --out "${IN_APK}" \
-              "${TMP_ALIGNED}"
-            rm -f "${TMP_UNSIGNED}" "${TMP_ALIGNED}" "${IN_APK}.idsig"
-            "${BUILD_TOOLS}/apksigner" verify --verbose "${IN_APK}"
-            "${BUILD_TOOLS}/aapt2" dump xmltree "${IN_APK}" --file AndroidManifest.xml | grep -E "authorities|package="
-          }
 
           "$GODOT" --headless --path . --import --quit
-          "$GODOT" --headless --verbose --path . --export-debug "Android" "build/${APK_3D}"
-          patch_and_sign "build/${APK_3D}"
+          "$GODOT" --headless --verbose --path . --export-debug "Android" "build/${APK_NAME}"
 
-          "$GODOT" --headless --path pastel_drift_2d --import --quit
-          "$GODOT" --headless --verbose --path pastel_drift_2d --export-debug "Android" "../build/${APK_2D}"
-          patch_and_sign "build/${APK_2D}"
+          python3 tools/fix_apk_manifest.py "build/${APK_NAME}" "build/unsigned.apk"
+          "${BUILD_TOOLS}/zipalign" -f -p 4 "build/unsigned.apk" "build/aligned.apk"
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks "${KEYSTORE}" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "build/${APK_NAME}" \
+            "build/aligned.apk"
+          rm -f build/unsigned.apk build/aligned.apk "build/${APK_NAME}.idsig"
 
-          ls -lh build/
+          "${BUILD_TOOLS}/apksigner" verify --verbose "build/${APK_NAME}"
+          "${BUILD_TOOLS}/aapt2" dump xmltree "build/${APK_NAME}" --file AndroidManifest.xml | grep -E "authorities|package=|versionCode"
+          ls -lh "build/${APK_NAME}"
 
       - name: Upload JDM Drift Pastel 2D Artifact
         uses: actions/upload-artifact@v4
         with:
           name: JDM-Drift-Pastel-2D-APK
-          path: build/${{ env.APK_2D }}
+          path: build/${{ env.APK_NAME }}
           if-no-files-found: error
 
-      - name: Upload JDM Drift 3D Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JDM-Drift-3D-APK
-          path: build/${{ env.APK_3D }}
-          if-no-files-found: error
-
-      - name: Publish Both Separate APKs to GitHub Releases
+      - name: Publish 2D Pastel APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -132,16 +113,19 @@ jobs:
           git tag -f "$TAG"
           git push -f origin "$TAG"
 
-          NOTES="Dois APKs independentes compilados automaticamente na nuvem com Godot ${GODOT_VERSION} (podem ser instalados juntos no celular):
+          NOTES="Versão **v1.2.0** (100% 2D Pastel Cartoon) compilada na nuvem com Godot ${GODOT_VERSION}:
 
-          - **\`${APK_2D}\`** — Novo jogo 2D visão de cima com visual cartoon e paleta pastel suave clara (cerejeiras sakura, lago de carpas, portal Torii, minimapa e controles multitouch).
-          - **\`${APK_3D}\`** — Jogo 3D noturno estilo Tóquio com instanciamento, PBR, reflexo planar, brilho emissivo, luz volumétrica e correção de cor cinematográfica."
+          - Pista japonesa **2x maior e mais larga** com ponte sobre rio pastel, portal Torii, setas nas curvas e lago de carpas
+          - Velocidade calibrada para drift mais fácil + **contra-esterço real** nas rodas dianteiras
+          - **Modo Corrida VS 3 Bots JDM** (3 voltas, posição 1º–4º, contagem regressiva e pódio) + **Modo Livre**
+          - Assinado com chave de desenvolvimento fixa (atualiza por cima automaticamente no Android!)"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "JDM Drift — 2 APKs (Pastel 2D + Tokyo 3D)" --notes "$NOTES"
-            gh release upload "$TAG" "build/${APK_2D}" "build/${APK_3D}" --clobber
+            gh release delete-asset "$TAG" "JDM-Drift-3D.apk" --yes || true
+            gh release edit "$TAG" --title "JDM Drift Pastel 2D (v1.2.0) — Android APK" --notes "$NOTES"
+            gh release upload "$TAG" "build/${APK_NAME}" --clobber
           else
-            gh release create "$TAG" "build/${APK_2D}" "build/${APK_3D}" \
-              --title "JDM Drift — 2 APKs (Pastel 2D + Tokyo 3D)" \
+            gh release create "$TAG" "build/${APK_NAME}" \
+              --title "JDM Drift Pastel 2D (v1.2.0) — Android APK" \
               --notes "$NOTES"
           fi
