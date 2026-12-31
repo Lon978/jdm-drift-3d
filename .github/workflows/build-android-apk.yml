@@ -51,21 +51,12 @@ jobs:
           mv /tmp/templates_unpack/templates/* ~/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR}/
           rm -rf /tmp/templates.tpz /tmp/templates_unpack
 
-      - name: Configure Android SDK & Debug Keystore for Godot
+      - name: Configure Android SDK & Persistent Dev Keystore for Godot
         run: |
-          mkdir -p ~/.local/share/godot/keystores ~/.config/godot build
-          KEYSTORE="$HOME/.local/share/godot/keystores/debug.keystore"
-          if [ ! -f "$KEYSTORE" ]; then
-            keytool -genkey -v \
-              -keystore "$KEYSTORE" \
-              -alias androiddebugkey \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass android -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
+          mkdir -p ~/.config/godot build
+          KEYSTORE="${GITHUB_WORKSPACE}/tools/dev_debug.keystore"
           SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "Using ANDROID_SDK=$SDK_PATH JAVA_HOME=$JAVA_HOME"
+          echo "Using ANDROID_SDK=$SDK_PATH JAVA_HOME=$JAVA_HOME KEYSTORE=$KEYSTORE"
 
           cat > ~/.config/godot/editor_settings-4.8.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -83,7 +74,7 @@ jobs:
           GODOT="$HOME/.cache/godot-ci/Godot_v${GODOT_VERSION}_linux.x86_64"
           SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           BUILD_TOOLS="$(ls -d "${SDK_PATH}"/build-tools/* | sort -V | tail -n 1)"
-          KEYSTORE="$HOME/.local/share/godot/keystores/debug.keystore"
+          KEYSTORE="${GITHUB_WORKSPACE}/tools/dev_debug.keystore"
           echo "Using build-tools: ${BUILD_TOOLS}"
 
           patch_and_sign() {
