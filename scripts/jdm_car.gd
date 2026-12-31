@@ -121,64 +121,60 @@ func _physics_process(delta: float) -> void:
 	_wall_tap_cooldown = maxf(0.0, _wall_tap_cooldown - delta)
 	_backfire_timer = maxf(0.0, _backfire_timer - delta)
 
-	# Forward & right vectors in Godot (-Z forward, +X right)
+	# 1. Rotate heading FIRST so existing momentum creates real drift slip angle!
+	var prev_fwd := Vector3(-sin(heading), 0.0, -cos(heading))
+	var prev_fwd_speed := velocity.dot(prev_fwd)
+	var speed := velocity.length()
+
+	var drift_pressed := input_drift and (speed > 5.5 or input_gas > 0.05)
+	var reverse_sign := -1.0 if prev_fwd_speed < -0.5 else 1.0
+	var speed_factor := clampf(speed / 9.5, 0.28 if (input_gas > 0.05 or input_drift) else 0.0, 1.0)
+
+	var turn_rate := 2.75 if drift_pressed else 2.15
+	heading += (-input_steer) * turn_rate * speed_factor * reverse_sign * delta
+
+	# 2. Compute NEW basis AFTER yaw and project existing velocity onto it (true drift inertia!)
 	var fwd := Vector3(-sin(heading), 0.0, -cos(heading))
 	var right := Vector3(cos(heading), 0.0, -sin(heading))
 
 	var fwd_speed := velocity.dot(fwd)
 	var lat_speed := velocity.dot(right)
-	var speed := velocity.length()
 
-	# Throttle / Brake / Reverse
+	# 3. Throttle / Auto-Power while holding DRIFT so one right thumb powers through bends!
 	if input_gas > 0.05:
-		var boost := 1.15 if is_drifting else 1.0
+		var boost := 1.12 if (drift_pressed or is_drifting) else 1.0
 		fwd_speed += ACCEL * boost * input_gas * delta
+	elif input_drift:
+		var target_drift_spd := MAX_SPEED * 0.78
+		if fwd_speed < target_drift_spd:
+			fwd_speed += ACCEL * 0.95 * delta
+		else:
+			fwd_speed = move_toward(fwd_speed, target_drift_spd, 6.0 * delta)
 	elif input_brake > 0.05:
 		if fwd_speed > 1.5:
 			fwd_speed = maxf(0.0, fwd_speed - BRAKE_DECEL * input_brake * delta)
 		else:
 			fwd_speed -= ACCEL * 0.55 * input_brake * delta
 	else:
-		# Smooth engine braking coast
 		fwd_speed = move_toward(fwd_speed, 0.0, COAST_DECEL * delta)
-
-	# Handbrake slows slightly while initiating slip
-	if input_drift and fwd_speed > 8.0:
-		fwd_speed -= 4.2 * delta
 
 	fwd_speed = clampf(fwd_speed, -REVERSE_MAX, MAX_SPEED)
 
-	# Determine drift state & responsive mobile turn rate
-	var speed_factor := clampf(speed / 11.0, 0.0, 1.0)
-	var reverse_sign := -1.0 if fwd_speed < -0.5 else 1.0
-	var want_drift := (input_drift and speed > 10.0) or (absf(input_steer) > 0.65 and speed > 21.0 and absf(lat_speed) > 3.2)
+	# 4. Smooth tail-kick on DRIFT + Steer and balanced lateral grip for controllable wide slides
+	if drift_pressed and absf(input_steer) > 0.1:
+		lat_speed -= input_steer * 12.0 * delta
 
-	var turn_rate := 2.45 if not want_drift else 3.25
-	# Subtle counter-steer assist when drifting so long sweeping angles feel heroic on touchscreens
-	var steer_cmd := -input_steer
-	heading += steer_cmd * turn_rate * speed_factor * reverse_sign * delta
-
-	# Recompute basis after yaw update
-	fwd = Vector3(-sin(heading), 0.0, -cos(heading))
-	right = Vector3(cos(heading), 0.0, -sin(heading))
-
-	# Lateral grip: low grip during drift creates wide, smooth JDM slip angle!
-	var target_grip := 1.55 if want_drift else 5.8
-	# Kick the rear smoothly when pressing Drift + Steer
-	if input_drift and absf(input_steer) > 0.15 and fwd_speed > 11.0:
-		lat_speed += input_steer * 14.5 * delta
-
-	# Damp lateral speed based on grip
+	var target_grip := 1.65 if drift_pressed else (2.9 if is_drifting else 8.2)
 	lat_speed = lerpf(lat_speed, 0.0, clampf(target_grip * delta, 0.0, 1.0))
-	# Cap lateral slip so the car never spins uncontrollably
-	var max_lat := maxf(3.0, absf(fwd_speed) * 0.92)
+
+	var max_lat := maxf(4.5, absf(fwd_speed) * 1.05)
 	lat_speed = clampf(lat_speed, -max_lat, max_lat)
 
 	velocity = fwd * fwd_speed + right * lat_speed
 	global_position += velocity * delta
 	global_position.y = 0.0
 
-	# Smooth guardrail containment & wall-tap sliding
+	# Smooth guardrail containment & anti-pin wall glide
 	var frame := _track.get_closest_frame(global_position, _track_idx)
 	_track_idx = frame["index"]
 	var max_offset := TrackData.ROAD_HALF_WIDTH - WALL_LIMIT_MARGIN
@@ -187,17 +183,20 @@ func _physics_process(delta: float) -> void:
 	if absf(lat_off) > max_offset:
 		var side := signf(lat_off)
 		var wall_normal: Vector3 = -frame["right"] * side
+		var track_tan: Vector3 = frame["tangent"]
 		global_position = frame["center"] + frame["right"] * (side * max_offset)
 		var into_wall := velocity.dot(wall_normal)
 		if into_wall < 0.0:
-			# Remove inward velocity and preserve forward slide along guardrail
 			var impact := absf(into_wall)
-			velocity -= wall_normal * into_wall * 1.15
-			velocity *= 0.88
+			velocity -= wall_normal * into_wall * 1.12
+			velocity *= 0.92
+			if fwd.dot(wall_normal) < -0.25:
+				var desired_tan := track_tan if fwd.dot(track_tan) >= 0.0 else -track_tan
+				var target_yaw := atan2(-desired_tan.x, -desired_tan.z)
+				heading = lerp_angle(heading, target_yaw, 0.22)
 			if _sparks:
 				_sparks.emitting = true
-			if impact > 9.5 and active_drift_score > 100.0:
-				# Hard crash breaks active streak
+			if impact > 11.5 and active_drift_score > 100.0:
 				active_drift_score = 0.0
 				combo_mult = 1.0
 				drift_event.emit("CRASH!", Color(1.0, 0.25, 0.30))
@@ -216,7 +215,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		drift_angle_deg = 0.0
 
-	is_drifting = (speed > 11.0 and fwd_speed > 4.0 and drift_angle_deg > 11.5)
+	is_drifting = (speed > 7.5 and fwd_speed > 2.5 and (drift_angle_deg > 10.0 or (drift_pressed and absf(input_steer) > 0.1)))
 
 	if is_drifting:
 		if not _was_drifting:

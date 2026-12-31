@@ -278,25 +278,32 @@ func _input(event: InputEvent) -> void:
 			var hit := _hit_pad(ev.position)
 			if hit != "":
 				_finger_map[ev.index] = hit
+			else:
+				_finger_map.erase(ev.index)
 		else:
 			_finger_map.erase(ev.index)
 		_rebuild_pad_states()
 	elif event is InputEventScreenDrag:
 		var ev := event as InputEventScreenDrag
-		if _finger_map.has(ev.index):
-			var hit := _hit_pad(ev.position)
-			if hit != "":
-				_finger_map[ev.index] = hit
-			else:
-				_finger_map.erase(ev.index)
-			_rebuild_pad_states()
+		var hit := _hit_pad(ev.position)
+		if hit != "":
+			_finger_map[ev.index] = hit
+		else:
+			_finger_map.erase(ev.index)
+		_rebuild_pad_states()
 
 func _hit_pad(pos: Vector2) -> String:
+	var best_name := ""
+	var best_dist := INF
 	for p in _pads:
 		var ctrl: Control = p["panel"]
-		if ctrl.get_global_rect().grow(10.0).has_point(pos):
-			return p["name"]
-	return ""
+		var rect := ctrl.get_global_rect().grow(18.0)
+		if rect.has_point(pos):
+			var d := pos.distance_squared_to(rect.get_center())
+			if d < best_dist:
+				best_dist = d
+				best_name = p["name"]
+	return best_name
 
 func _rebuild_pad_states() -> void:
 	for k in _pad_states.keys():

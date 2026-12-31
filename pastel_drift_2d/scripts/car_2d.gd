@@ -113,17 +113,35 @@ func _physics_process(delta: float) -> void:
 	_backfire_timer = maxf(0.0, _backfire_timer - delta)
 	shake_amount = lerpf(shake_amount, 0.0, clampf(delta * 10.0, 0.0, 1.0))
 
-	# Car basis in 2D (local +X is forward, local +Y is right)
+	# 1. Rotate car heading FIRST using current speed so existing momentum creates real drift slip!
+	var prev_fwd := Vector2(cos(heading), sin(heading))
+	var prev_fwd_speed := velocity.dot(prev_fwd)
+	var speed := velocity.length()
+
+	var drift_pressed := input_drift and (speed > 75.0 or input_gas > 0.05)
+	var rev_sign := -1.0 if prev_fwd_speed < -15.0 else 1.0
+	var speed_factor := clampf(speed / 120.0, 0.28 if (input_gas > 0.05 or input_drift) else 0.0, 1.0)
+
+	var turn_rate := 2.85 if drift_pressed else 2.20
+	heading += input_steer * turn_rate * speed_factor * rev_sign * delta
+
+	# 2. Compute NEW basis AFTER rotation and project existing velocity onto it (true drift inertia!)
 	var fwd := Vector2(cos(heading), sin(heading))
 	var right := Vector2(-fwd.y, fwd.x)
 
 	var fwd_speed := velocity.dot(fwd)
 	var lat_speed := velocity.dot(right)
-	var speed := velocity.length()
 
+	# 3. Throttle / Auto-Power while holding DRIFT (so one right thumb on DRIFT powers through corners!)
 	if input_gas > 0.05:
-		var boost := 1.12 if is_drifting else 1.0
+		var boost := 1.12 if (drift_pressed or is_drifting) else 1.0
 		fwd_speed += ACCEL * boost * input_gas * delta
+	elif input_drift:
+		var target_drift_spd := MAX_SPEED * 0.78
+		if fwd_speed < target_drift_spd:
+			fwd_speed += ACCEL * 0.96 * delta
+		else:
+			fwd_speed = move_toward(fwd_speed, target_drift_spd, 80.0 * delta)
 	elif input_brake > 0.05:
 		if fwd_speed > 20.0:
 			fwd_speed = maxf(0.0, fwd_speed - BRAKE_DECEL * input_brake * delta)
@@ -132,34 +150,23 @@ func _physics_process(delta: float) -> void:
 	else:
 		fwd_speed = move_toward(fwd_speed, 0.0, COAST_DECEL * delta)
 
-	if input_drift and fwd_speed > 140.0:
-		fwd_speed -= 55.0 * delta
-
 	fwd_speed = clampf(fwd_speed, -REVERSE_MAX, MAX_SPEED)
 
-	var speed_factor := clampf(speed / 160.0, 0.0, 1.0)
-	var rev_sign := -1.0 if fwd_speed < -10.0 else 1.0
-	var want_drift := (input_drift and speed > 150.0) or (absf(input_steer) > 0.65 and speed > 310.0 and absf(lat_speed) > 48.0)
+	# 4. Smooth tail-kick on DRIFT + Steer and balanced lateral grip for controllable wide slides
+	if drift_pressed and absf(input_steer) > 0.1:
+		lat_speed -= input_steer * 145.0 * delta
 
-	var turn_rate := 2.75 if not want_drift else 3.55
-	heading += input_steer * turn_rate * speed_factor * rev_sign * delta
-
-	fwd = Vector2(cos(heading), sin(heading))
-	right = Vector2(-fwd.y, fwd.x)
-
-	var grip := 1.65 if want_drift else 6.4
-	if input_drift and absf(input_steer) > 0.15 and fwd_speed > 160.0:
-		# Smoothly kick the tail outward
-		lat_speed -= input_steer * 225.0 * delta
-
+	var grip := 1.65 if drift_pressed else (3.0 if is_drifting else 8.8)
 	lat_speed = lerpf(lat_speed, 0.0, clampf(grip * delta, 0.0, 1.0))
-	var max_lat := maxf(45.0, absf(fwd_speed) * 0.94)
+
+	# Cap lateral slip so drifts stay bold (~48 deg max) without uncontrollable spinouts
+	var max_lat := maxf(55.0, absf(fwd_speed) * 1.05)
 	lat_speed = clampf(lat_speed, -max_lat, max_lat)
 
 	velocity = fwd * fwd_speed + right * lat_speed
 	global_position += velocity * delta
 
-	# Smooth soft-cushion guardrail containment
+	# Smooth soft-cushion guardrail containment & anti-pin wall glide
 	var frame := _track.get_closest_frame(global_position, _track_idx)
 	_track_idx = frame["index"]
 	var max_lat_off := Track2D.ROAD_HALF_WIDTH - CAR_MARGIN
@@ -168,14 +175,20 @@ func _physics_process(delta: float) -> void:
 	if absf(lat_off) > max_lat_off:
 		var side := signf(lat_off)
 		var wall_normal: Vector2 = -frame["right"] * side
+		var track_tan: Vector2 = frame["tangent"]
 		global_position = frame["center"] + frame["right"] * (side * max_lat_off)
 		var into_wall := velocity.dot(wall_normal)
 		if into_wall < 0.0:
 			var impact := absf(into_wall)
-			velocity -= wall_normal * into_wall * 1.18
-			velocity *= 0.88
-			shake_amount = clampf(impact / 28.0, 2.0, 12.0)
-			if impact > 170.0 and active_drift_score > 100.0:
+			velocity -= wall_normal * into_wall * 1.12
+			velocity *= 0.92
+			# Gently steer nose back toward track direction if pointed steeply into the wall (prevents nose-pinning!)
+			var nose_into_wall := fwd.dot(wall_normal)
+			if nose_into_wall < -0.25:
+				var desired_tan := track_tan if fwd.dot(track_tan) >= 0.0 else -track_tan
+				heading = lerp_angle(heading, desired_tan.angle(), 0.22)
+			shake_amount = clampf(impact / 30.0, 2.0, 10.0)
+			if impact > 210.0 and active_drift_score > 100.0:
 				active_drift_score = 0.0
 				combo_mult = 1.0
 				drift_event.emit("BONK!", Color("#FF7B89"))
@@ -195,7 +208,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		drift_angle_deg = 0.0
 
-	is_drifting = (speed > 165.0 and fwd_speed > 55.0 and drift_angle_deg > 12.0)
+	is_drifting = (speed > 105.0 and fwd_speed > 35.0 and (drift_angle_deg > 10.0 or (drift_pressed and absf(input_steer) > 0.1)))
 
 	if is_drifting:
 		if not _was_drifting:
