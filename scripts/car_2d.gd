@@ -60,6 +60,7 @@ var race_progress: float = 0.0
 var finished_race: bool = false
 var finish_time: float = 0.0
 
+var _prev_pos: Vector2 = Vector2.ZERO # position one physics tick ago
 var _track: Track2D
 var _track_idx: int = 0
 var _prev_track_idx: int = 0
@@ -78,6 +79,7 @@ var _skid_left: Line2D
 var _skid_right: Line2D
 var _skid_segments: Array[Line2D] = []
 const MAX_SKID_SEGMENTS := 24
+const MAX_SKID_POINTS := 64
 
 var _smoke_left: CPUParticles2D
 var _smoke_right: CPUParticles2D
@@ -125,7 +127,13 @@ func reset_to_grid(slot_idx: int) -> void:
 	_visual_steer = 0.0
 	_bot_target_lane = bot_lane_offset
 	_end_skid_ribbons()
+	_prev_pos = global_position
+	reset_physics_interpolation()
 	queue_redraw()
+
+# Where the car is on screen right now (between the last two physics ticks)
+func get_render_position() -> Vector2:
+	return _prev_pos.lerp(global_position, Engine.get_physics_interpolation_fraction())
 
 func reset_to_start() -> void:
 	reset_to_grid(0)
@@ -194,6 +202,7 @@ func update_bot_ai(delta: float, player_progress: float) -> void:
 func _physics_process(delta: float) -> void:
 	if _track == null:
 		return
+	_prev_pos = global_position
 
 	if _name_tag:
 		# Keep bot label upright right above the bot car
@@ -422,7 +431,6 @@ func _make_ribbon(col: Color) -> Line2D:
 	l.joint_mode = Line2D.LINE_JOINT_ROUND
 	l.begin_cap_mode = Line2D.LINE_CAP_ROUND
 	l.end_cap_mode = Line2D.LINE_CAP_ROUND
-	l.antialiased = true
 	return l
 
 func _append_skid_points() -> void:
@@ -433,6 +441,11 @@ func _append_skid_points() -> void:
 	if _skid_left.get_point_count() == 0 or _skid_left.get_point_position(_skid_left.get_point_count() - 1).distance_to(wl) > 6.5:
 		_skid_left.add_point(wl)
 		_skid_right.add_point(wr)
+		# A very long ribbon is rebuilt on every new point: continue on a fresh one
+		if _skid_left.get_point_count() >= MAX_SKID_POINTS:
+			_start_skid_ribbons()
+			_skid_left.add_point(wl)
+			_skid_right.add_point(wr)
 
 func _end_skid_ribbons() -> void:
 	_skid_left = null
@@ -596,7 +609,7 @@ func _build_audio() -> void:
 	if eng_stream is AudioStreamWAV:
 		eng_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		eng_stream.loop_begin = 0
-		eng_stream.loop_end = eng_stream.data.size() / 2
+		eng_stream.loop_end = roundi(eng_stream.get_length() * eng_stream.mix_rate)
 		_engine_sfx = AudioStreamPlayer.new()
 		_engine_sfx.stream = eng_stream
 		_engine_sfx.volume_db = -17.0
@@ -608,7 +621,7 @@ func _build_audio() -> void:
 	if tire_stream is AudioStreamWAV:
 		tire_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		tire_stream.loop_begin = 0
-		tire_stream.loop_end = tire_stream.data.size() / 2
+		tire_stream.loop_end = roundi(tire_stream.get_length() * tire_stream.mix_rate)
 		_tire_sfx = AudioStreamPlayer.new()
 		_tire_sfx.stream = tire_stream
 		_tire_sfx.volume_db = -55.0

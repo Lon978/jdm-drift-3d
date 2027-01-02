@@ -60,6 +60,8 @@ func _ready() -> void:
 	cam.name = "PastelDriftCam"
 	cam.zoom = Vector2(_cam_zoom, _cam_zoom)
 	cam.enabled = true
+	# The camera is positioned every rendered frame, so it must not be interpolated itself
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 
 	_setup_floating_sakura_petals()
@@ -205,6 +207,7 @@ func _setup_floating_sakura_petals() -> void:
 	sakura_petals.scale_amount_max = 1.35
 	sakura_petals.texture = _make_petal_texture()
 	sakura_petals.z_index = 20
+	sakura_petals.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(sakura_petals)
 
 func _make_petal_texture() -> ImageTexture:
@@ -233,7 +236,8 @@ func _process(delta: float) -> void:
 
 	# Smooth look-ahead camera tuned for the larger track & slower drift speed
 	var look_ahead := player_car.velocity * 0.40
-	var target_pos := player_car.global_position + look_ahead
+	# Follow the same in-between position the car is drawn at (smooth on 90/120 Hz screens)
+	var target_pos: Vector2 = player_car.get_render_position() + look_ahead
 	_cam_pos = _cam_pos.lerp(target_pos, clampf(delta * 6.0, 0.0, 1.0))
 
 	var shake_vec := Vector2.ZERO

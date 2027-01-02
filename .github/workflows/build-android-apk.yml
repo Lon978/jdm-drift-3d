@@ -75,8 +75,13 @@ jobs:
           BUILD_TOOLS="$(ls -d "${SDK_PATH}"/build-tools/* | sort -V | tail -n 1)"
           KEYSTORE="${GITHUB_WORKSPACE}/tools/dev_debug.keystore"
 
+          # Release template (much faster in-game), signed with the same key so updates install in place
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="${KEYSTORE}"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+
           "$GODOT" --headless --path . --import --quit
-          "$GODOT" --headless --verbose --path . --export-debug "Android" "build/${APK_NAME}"
+          "$GODOT" --headless --verbose --path . --export-release "Android" "build/${APK_NAME}"
 
           python3 tools/fix_apk_manifest.py "build/${APK_NAME}" "build/unsigned.apk"
           "${BUILD_TOOLS}/zipalign" -f -p 4 "build/unsigned.apk" "build/aligned.apk"
@@ -104,6 +109,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish 2D Pastel APK to GitHub Releases
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -113,19 +119,19 @@ jobs:
           git tag -f "$TAG"
           git push -f origin "$TAG"
 
-          NOTES="Versão **v1.2.0** (100% 2D Pastel Cartoon) compilada na nuvem com Godot ${GODOT_VERSION}:
+          NOTES="Versão **v1.2.1** (100% 2D Pastel Cartoon) compilada na nuvem com Godot ${GODOT_VERSION}:
 
-          - Pista japonesa **2x maior e mais larga** com ponte sobre rio pastel, portal Torii, setas nas curvas e lago de carpas
-          - Velocidade calibrada para drift mais fácil + **contra-esterço real** nas rodas dianteiras
-          - **Modo Corrida VS 3 Bots JDM** (3 voltas, posição 1º–4º, contagem regressiva e pódio) + **Modo Livre**
-          - Assinado com chave de desenvolvimento fixa (atualiza por cima automaticamente no Android!)"
+          - Muito mais leve: cenário desenhado uma única vez, renderizador compatível e APK em modo release
+          - Movimento suave em telas de 90/120 Hz
+          - Som do motor e do pneu refeitos, sem o loop picotado
+          - Assinado com a mesma chave (atualiza por cima da v1.2.0)"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release delete-asset "$TAG" "JDM-Drift-3D.apk" --yes || true
-            gh release edit "$TAG" --title "JDM Drift Pastel 2D (v1.2.0) — Android APK" --notes "$NOTES"
+            gh release edit "$TAG" --title "JDM Drift Pastel 2D (v1.2.1) — Android APK" --notes "$NOTES"
             gh release upload "$TAG" "build/${APK_NAME}" --clobber
           else
             gh release create "$TAG" "build/${APK_NAME}" \
-              --title "JDM Drift Pastel 2D (v1.2.0) — Android APK" \
+              --title "JDM Drift Pastel 2D (v1.2.1) — Android APK" \
               --notes "$NOTES"
           fi
